@@ -26,7 +26,7 @@ button,input,select{font:inherit;color:inherit}button{cursor:pointer;min-height:
 .solid{min-height:52px;padding:0 18px;background:var(--ink);color:var(--bg);font-weight:600}.solid:disabled{opacity:.5}
 .line{border:2px solid var(--ink);font-weight:600}.link{color:var(--accent);font-weight:600;font-size:15px}
 .row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}.sp{justify-content:space-between;flex-wrap:nowrap}.wide{width:100%}
-input[type=text],input[type=search],.num,select{min-height:44px;border:2px solid var(--line);border-radius:10px;background:var(--bg);padding:0 10px}
+input[type=text],input[type=search],input[type=date],.num,select{min-height:44px;border:2px solid var(--line);border-radius:10px;background:var(--bg);padding:0 10px}
 select{padding:0 6px}.num{width:100%;text-align:center;padding:0 2px}.num::placeholder{color:color-mix(in srgb,var(--soft) 65%,transparent)}
 input[type=checkbox]{width:22px;height:22px;flex:none;accent-color:var(--ink)}
 .item{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 0;border-bottom:1px solid var(--line)}
@@ -168,7 +168,7 @@ addEventListener('online',()=>flush());
 const fixLoc=()=>{if(!shown().some(g=>g.id===meta.loc))meta.loc=(shown()[0]||db.gyms[0]).id};
 const setMeta=o=>{Object.assign(meta,o);put('meta',meta)};
 const save=()=>{const ok=put('data',db);setMeta({dirty:true});navigator.storage?.persist?.().catch(()=>{});return ok};
-const saveW=()=>{if(W&&!W.old)put('active',W)};
+const saveW=()=>{if(view().v==='edit'||view().from==='edit'){if(W2?.isNew)put('draft',W2)}else if(W&&!W.old)put('active',W)};
 let snap=null,toastT;
 function toast(t,undoable){$('toast').firstElementChild.textContent=t;$('toast').lastElementChild.hidden=!undoable;$('toast').hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>$('toast').hidden=true,undoable?8000:4500)}
 const remember=()=>snap=JSON.stringify({db,active:W});
@@ -292,7 +292,9 @@ const maxT=(x,q)=>plain(x)&&q.kg?`, est. 1RM ${one(e1(q))} kg`:'';
 const setT=(x,q)=>x.t&&!q.kg?q.r.join('+')+'s':x.b||x.a?showKg(x,q.kg)+(x.a?' kg help':q.kg?' kg':'')+' × '+q.r.join('+')+(x.t?'s':''):q.kg+' kg × '+q.r.join('+')+(x.t?'s':'');
 // Every time this exercise was done in this template, oldest first.
 function series(tpl,s0,id){const l=tplOf(tpl)?.ex||[],e=l.find(y=>y.s===s0&&y.id===id)||{s:s0,id},x=ex(id);return lasts({tpl,start:Infinity,ex:l.includes(e)?l:[e]},e,1e4).map(h=>({...h,q:best(x,h.sets)})).filter(h=>h.q).reverse()}
-const mins=l=>Math.max(1,Math.round((l.end-l.start)/6e4));
+const mins=l=>l.end>l.start?`, ${Math.max(1,Math.round((l.end-l.start)/6e4))} min`:''; // past workouts have no length
+// The chosen day at the given time of day, never later than now. Null if it isn't a real past date.
+const onDay=(v,h,m)=>{const q=/^(\d{4})-(\d\d)-(\d\d)$/.exec(v||'');if(!q||+q[1]<1980)return null;const t=new Date(+q[1],q[2]-1,+q[3],h,m).getTime();return isoD(t)!==v||v>isoD(Date.now())?null:Math.min(t,Date.now()-6e4)};
 
 // ===== Screens =====
 const REST=[0,30,45,60,75,90,120,150,180,210,240,300];
@@ -338,7 +340,7 @@ go(){return W?sess():gone()},
 edit(){return W2?sess():gone()},
 hist(){
   return `<section class="band top"><div class="in"><h1>History</h1><p style="margin-top:4px">${db.log.length?pl(db.log.length,'workout')+' saved':'Finished workouts appear here.'}</p></div></section>
-  <section class="band" style="padding-top:8px"><div class="in hist">${db.log.slice(0,P.more).map(l=>`<details><summary><div><h3>${esc(l.name)}, ${gn(l.loc)}</h3><p class="soft">${day(l.start)}, ${total(l.ex)}, ${mins(l)} min</p></div><span class="link">View</span></summary>
+  <section class="band" style="padding-top:16px"><div class="in hist"><button class="line wide" style="min-height:52px;margin-bottom:12px" data-a="${W2?.isNew?'pastGo':'past'}">${W2?.isNew?'Continue past workout':'Add past workout'}</button>${db.log.slice(0,P.more).map(l=>`<details><summary><div><h3>${esc(l.name)}, ${gn(l.loc)}</h3><p class="soft">${day(l.start)}, ${total(l.ex)}${mins(l)}</p></div><span class="link">View</span></summary>
   <div style="padding-bottom:14px">${l.ex.map(e=>`<p><b>${esc(ex(e.id).name)}</b><br>${e.sets.map(s=>(s.wu?'Warm-up ':'')+showSet(ex(e.id),s)).join(', ')}</p>`).join('')}<div class="row" style="margin-top:8px"><button class="solid" style="min-height:44px" data-a="sum" data-id="${l.id}">Summary</button><button class="line" data-a="logEdit" data-id="${l.id}">Edit</button><button class="link" data-a="logDel" data-id="${l.id}">Delete</button></div></div></details>`).join('')}
   ${db.log.length>P.more?'<button class="link" data-a="more">Show more</button>':''}</div></section>`;
 },
@@ -346,7 +348,7 @@ sum({id}){
   const l=db.log.find(y=>y.id===id);if(!l)return gone();
   const L=l.ex.map(e=>{const h=lasts(l,e,1)[0];return {e,h,v:verdict(ex(e.id),e,e.sets,h?.sets)}}).filter(r=>r.v),n=k=>L.filter(r=>r.v.k===k).length;
   const J=l=>l.filter(y=>y[0]).map(y=>y.join(' ')).join(', '),c0=J([[n('up'),'up'],[n('held'),'held'],[n('down'),'down']]),c1=J([[n('mid'),'at a different weight'],[n('new'),'done for the first time']]),c=c0||(n('mid')?'New weights today':'First one logged'),fresh=db.log[0]===l;
-  return `<section class="band top"><div class="in"><button class="back" data-a="bk">‹ ${fresh&&view().f?'Workouts':'History'}</button><h1>${esc(l.name)} summary</h1><p style="margin-top:2px">${gn(l.loc)}, ${day(l.start)}, ${total(l.ex)}, ${mins(l)} min</p><h2 style="font-size:30px;margin-top:14px">${c}</h2>${c1&&n('new')<L.length?`<p>${c0?'Also ':''}${c1}</p>`:''}${rested(l)?`<p style="margin-top:8px">This was your first ${l.day==='Other'?'time doing it':esc(l.day.toLowerCase())+' workout'} in over 2 weeks, so lower numbers are normal.</p>`:''}</div></section>
+  return `<section class="band top"><div class="in"><button class="back" data-a="bk">‹ ${fresh&&view().f?'Workouts':'History'}</button><h1>${esc(l.name)} summary</h1><p style="margin-top:2px">${gn(l.loc)}, ${day(l.start)}, ${total(l.ex)}${mins(l)}</p><h2 style="font-size:30px;margin-top:14px">${c}</h2>${c1&&n('new')<L.length?`<p>${c0?'Also ':''}${c1}</p>`:''}${rested(l)?`<p style="margin-top:8px">This was your first ${l.day==='Other'?'time doing it':esc(l.day.toLowerCase())+' workout'} in over 2 weeks, so lower numbers are normal.</p>`:''}</div></section>
   <section class="band" style="padding-top:4px"><div class="in">${L.map(({e,h,v})=>{const x=ex(e.id);return `<button class="res" data-a="prog" data-tpl="${esc(l.tpl)}" data-s="${esc(e.s)}" data-id="${esc(e.id)}"><span class="row sp"><b>${esc(x.name)}</b><span class="vd ${v.k}">${v.k==='up'?'↑ ':v.k==='down'?'↓ ':''}${v.t}</span></span><span style="display:block;margin-top:4px">${setT(x,v.A)}${maxT(x,v.A)}</span>${v.B?`<span class="soft" style="display:block">Last time ${setT(x,v.B)}${maxT(x,v.B)}</span>`:''}${v.n?`<span class="soft" style="display:block">${v.n}</span>`:''}</button>`}).join('')}
   <p class="soft" style="margin-top:14px">Shows your best set of each exercise. Tap one for its chart.${fresh?' Next up: '+nextDay()+'.':''}</p></div></section>`;
 },
@@ -377,6 +379,7 @@ back(){
   <p>If you haven’t done that kind of workout at any gym for 2 weeks, it starts you about 10% lighter. If your gym has nothing close enough, it keeps the weight and asks for 2 fewer reps.</p>
   <p>The summary compares your best set with last time. At the same weight, more reps is up, and if the best set matches, your other sets decide. At a different weight, it compares estimated 1RM: weight × (1 + reps ÷ 30). Within 3% counts as held. “New weight” means you went heavier and kept your reps in range, but your estimate hasn’t caught up yet.</p>
   <p>1RM is the most you could probably lift once. It’s closest for hard sets of 10 reps or fewer. Bodyweight, assisted and timed exercises don’t get one, so their charts show reps or seconds.</p>
+  <p>To add an older workout, go to History and tap Add past workout. To correct a date, open the workout there and tap Edit. Comparisons and charts follow the dates.</p>
   <p>Rest-pause sets go by the first number. Warm-ups get no suggestions and aren’t counted in your sets.</p>
   <p>Barbell weights include the bar. If you haven’t set a machine’s weights, it uses the ones you’ve logged there, or 2.5 kg steps.</p>
   <p>To mark a warm-up, edit the template and change the set from Normal to Warm-up. During a workout, tap the set number.</p>
@@ -414,10 +417,10 @@ const cur=()=>view().v==='edit'?W2:W;
 let open=null; // "exercise.set" whose options are showing
 function sess(){
   const w=cur();
-  return `<section class="band top"><div class="in"><button class="back" data-a="bk">‹ ${w.old?'Cancel':'Workouts'}</button><h1>${esc(w.name)}</h1><p style="margin-top:2px">${gn(w.loc)}, ${w.old?day(w.start):`<span id="el">${elapsed()}</span>`}</p>${!w.old&&rested(w)?`<p style="margin-top:8px"><b>First ${w.day==='Other'?'time':esc(w.day.toLowerCase())+' workout'} in over 2 weeks.</b> Suggested weights are about 10% lighter.</p>`:''}</div></section>
+  return `<section class="band top"><div class="in"><button class="back" data-a="bk">‹ ${w.isNew?'History':w.old?'Cancel':'Workouts'}</button><h1>${esc(w.name)}</h1><p style="margin-top:2px">${gn(w.loc)}${w.old?'':`, <span id="el">${elapsed()}</span>`}</p>${w.old?`<label class="row" style="margin-top:10px;flex-wrap:nowrap">Date <input type="date" data-c="wDate" value="${isoD(w.start)}" max="${isoD(Date.now())}" style="flex:1;max-width:220px"></label>`:''}${w.isNew?'<p style="margin-top:10px">Fill in what you remember. Sets with a weight and reps are saved, so you don’t need to tick them.</p>':''}${!w.old&&rested(w)?`<p style="margin-top:8px"><b>First ${w.day==='Other'?'time':esc(w.day.toLowerCase())+' workout'} in over 2 weeks.</b> Suggested weights are about 10% lighter.</p>`:''}</div></section>
   <section class="band" style="padding-top:0"><div class="in">${w.ex.map((e,i)=>card(w,e,i)).join('')}
   <button class="line wide" style="margin-top:18px;min-height:52px" data-a="pick">Add exercise</button>
-  ${w.old?'':'<button class="link" style="margin:14px 0 0 -12px" data-a="drop">Discard workout</button>'}</div></section>`;
+  ${w.old&&!w.isNew?'':`<button class="link" style="margin:14px 0 0 -12px" data-a="${w.isNew?'pastX':'drop'}">Discard workout</button>`}</div></section>`;
 }
 function card(w,e,i){
   const x=ex(e.id),Ls=lasts(w,e),L=Ls[0];
@@ -463,7 +466,7 @@ function show(){
   paintTimer();wake();
 }
 function dock(){
-  const s=view(),a={gym:`<button class="solid wide" data-a="bk">Done</button>`,sum:`<button class="solid wide" data-a="bk">Done</button>`,tpl:`<button class="solid wide" data-a="bk">Done</button>`,pick:`<div class="row" style="flex-wrap:nowrap"><button class="line" style="min-height:52px" data-a="unpick">Cancel</button><button class="solid" style="flex:1" data-a="addSel" ${P.sel.length?'':'disabled'}>${P.sel.length?'Add '+pl(P.sel.length,'exercise'):'Pick exercises'}</button></div>`,go:W&&`<button class="solid wide" data-a="finish">Finish workout</button>`,edit:W2&&`<button class="solid wide" data-a="saveOld">Save changes</button>`}[s.v];
+  const s=view(),a={gym:`<button class="solid wide" data-a="bk">Done</button>`,sum:`<button class="solid wide" data-a="bk">Done</button>`,tpl:`<button class="solid wide" data-a="bk">Done</button>`,pick:`<div class="row" style="flex-wrap:nowrap"><button class="line" style="min-height:52px" data-a="unpick">Cancel</button><button class="solid" style="flex:1" data-a="addSel" ${P.sel.length?'':'disabled'}>${P.sel.length?'Add '+pl(P.sel.length,'exercise'):'Pick exercises'}</button></div>`,go:W&&`<button class="solid wide" data-a="finish">Finish workout</button>`,edit:W2&&`<button class="solid wide" data-a="saveOld">${W2.isNew?'Save workout':'Save changes'}</button>`}[s.v];
   $('act').hidden=!a;$('act').innerHTML=a||'';
 }
 function popped(){open=null;if($('dlg').open)$('dlg').close();tidy();show();scrollTo(0,scrolls[nav.state?.n||0]||0)}
@@ -548,8 +551,24 @@ drop(){sure('Discard this workout?','The sets you logged today will be lost.','D
 sum(d){go('sum',{id:d.id})},
 prog(d){at1=null;go('prog',{tpl:d.tpl,s:d.s,id:d.id})},
 ptPick(d,el){at1=+d.n;show();const r=$('app').querySelector('.top').getBoundingClientRect();if(r.bottom<0)scrollTo(0,0);$('app').querySelector(`.pt[data-n="${at1}"]`)?.focus({preventScroll:true})},
-logEdit(d){const l=db.log.find(x=>x.id===d.id);W2={...structuredClone(l),old:true,ex:l.ex.map(e=>({...e,sets:e.sets.map(s=>({kg:ex(e.id).b&&!s.kg?'':String(s.kg),r:s.r.map(String),done:true,rest:s.rest,rp:s.rp,wu:!!s.wu}))}))};go('edit')},
-saveOld(){const l=freeze(W2);if(!l.ex.length){toast('Tick at least one set, or delete the workout from History.');return}remember();db.log=db.log.map(x=>x.id===l.id?l:x);save();W2=null;nav.back();toast('Workout updated',true)},
+logEdit(d){if(W2?.isNew){toast('Finish or discard the past workout you’re adding first.');return}const l=db.log.find(x=>x.id===d.id);W2={...structuredClone(l),old:true,ex:l.ex.map(e=>({...e,sets:e.sets.map(s=>({kg:ex(e.id).b&&!s.kg?'':String(s.kg),r:s.r.map(String),done:true,rest:s.rest,rp:s.rp,wu:!!s.wu}))}))};go('edit')},
+past(){
+  const l=db.tpl.filter(t=>t.ex.length).sort((a,b)=>(b.loc===meta.loc)-(a.loc===meta.loc));if(!l.length){toast('Create a template first. Past workouts are filled in from one.');return}
+  $('dlg').innerHTML=`<h2>Add past workout</h2><label class="soft" style="display:block;margin-top:14px">Template<select class="wide" id="pT" style="color:var(--ink)">${l.map(t=>`<option value="${t.id}">${esc(t.name)}, ${gn(t.loc)}</option>`).join('')}</select></label><label class="soft" style="display:block;margin-top:12px">Date<input class="wide" type="date" id="pD" style="color:var(--ink)" value="${isoD(Date.now()-864e5)}" max="${isoD(Date.now())}"></label><p id="pE" role="alert" style="margin-top:8px"></p><div class="row" style="margin-top:12px"><button class="solid" data-a="pastNew">Continue</button><button class="line" style="min-height:52px" data-a="dx">Cancel</button></div>`;$('dlg').showModal();
+},
+pastNew(){
+  const t=tplOf($('pT').value);let at=onDay($('pD').value,12,0);if(!at){$('pE').textContent='Choose a date up to today.';return}
+  if(W&&isoD(W.start)===isoD(at))at=Math.min(at,W.start-6e4);
+  W2={id:uid(),tpl:t.id,name:t.name,day:t.day,loc:t.loc,start:at,end:at,old:true,isNew:true,ex:t.ex.map(e=>({...e,sets:e.sets.map(live)}))};put('draft',W2);$('dlg').close();go('edit');
+},
+pastGo(){go('edit')},
+pastX(){sure('Discard this workout?','What you’ve filled in will be lost.','Discard',()=>{W2=null;put('draft',null);nav.back()})},
+saveOld(){
+  if(W2.isNew)for(const e of W2.ex)for(const q of e.sets){const b=ex(e.id).b;if(!q.done&&q.r[0].trim()){if(whole(q.r[0])==null||num(q.kg)==null&&!(b&&!q.kg.trim())){toast('Check '+ex(e.id).name+', '+label(e,e.sets.indexOf(q)).toLowerCase()+'. It needs a weight and whole reps.');return}q.r=q.r.filter((r,i)=>!i||whole(r)!=null);q.done=true}}
+  const l=freeze(W2),fresh=W2.isNew;if(!l.ex.length){toast(fresh?'Fill in at least one set.':'Tick at least one set, or delete the workout from History.');return}
+  remember();db.log=[...db.log.filter(x=>x.id!==l.id),l].sort((a,b)=>b.start-a.start);if(!save()){db=JSON.parse(snap).db;return}
+  W2=null;if(fresh)put('draft',null);nav.back();toast(fresh?'Past workout added':'Workout updated',true);
+},
 logDel(d){remember();db.log=db.log.filter(l=>l.id!==d.id);save();show();toast('Workout deleted',true)},
 more(){P.more+=30;show()},
 undo(){if(!snap)return;const s=JSON.parse(snap);db=s.db;W=s.active;put('active',W);snap=null;save();$('toast').hidden=true;show()},
@@ -595,6 +614,7 @@ tLoc(el){const t=tplOf(view().id);t.loc=el.value;gym(t.loc).show=true;setMeta({l
 restAll(el){if(el.value!==''){for(const s of at(el).e.sets)s.rest=+el.value;redo()}},
 rest(el){at(el).set.rest=+el.value;redo()},
 kind(el){const {set}=at(el);set.wu=el.value==='w';set.rp=el.value==='r';if(set.r)set.r=set.rp?[set.r[0],'']:[set.r[0]];redo()},
+wDate(el){const o=new Date(W2.start),t=onDay(el.value,o.getHours(),o.getMinutes());if(!t){el.value=isoD(W2.start);toast('Choose a date up to today.');return}W2.end+=t-W2.start;W2.start=t;redo()},
 sound(el){setMeta({sound:el.checked});if(el.checked){ready();beep()}},
 async file(el){const f=el.files[0];el.value='';if(!f)return;let d;try{d=JSON.parse(await f.text())}catch{}
   if(d?.app!=='workout-tracker'){toast('That isn’t a backup from this app.');return}
@@ -630,7 +650,7 @@ const installed=ONLINE||matchMedia('(display-mode: standalone)').matches||naviga
 let ask=null,offline='';
 const offMsg=t=>{offline=t;if($('off'))$('off').textContent=t};
 addEventListener('beforeinstallprompt',e=>{e.preventDefault();ask=e;if(view().v==='home')show()});
-function load(){meta=get('meta')||{};if(ONLINE)return;const raw=get('data'),old=raw&&!raw.gyms;db=clean(raw||{gyms:GYMS()});fixLoc();W=get('active');if(old&&W?.loc==='bangalore')W.loc='gurgaon';timer=W?get('timer'):null}
+function load(){meta=get('meta')||{};const dr=get('draft');if(!W2&&dr?.isNew)W2=dr;if(ONLINE)return;const raw=get('data'),old=raw&&!raw.gyms;db=clean(raw||{gyms:GYMS()});fixLoc();W=get('active');if(old&&W?.loc==='bangalore')W.loc='gurgaon';timer=W?get('timer'):null}
 addEventListener('storage',e=>{if(!ONLINE&&e.key?.startsWith(K)&&!e.key.endsWith('timer')){load();show()}});
 document.addEventListener('visibilitychange',()=>{wake();if(!document.hidden&&view().v==='home')show()});
 try{load()}catch{setTimeout(()=>toast('This browser is blocking storage, so nothing can be saved here.'))}
